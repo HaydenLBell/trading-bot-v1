@@ -319,6 +319,10 @@ require that the broker's actual free cash covers the order.
   bars):**
   - Quote unit is checked and normalised (GBp vs GBP), including
     single-bar 100× jumps
+  - Stray prices are dropped: zero-volume bars more than 20% away from
+    the nearest real trade on both sides. Found in real EQQQ data, where
+    dollar prices (1.51–1.66×) were mixed into the sterling series for
+    runs of up to 22 days.
   - High ≥ max(open, close) and low ≤ min(open, close); no non-positive
     prices
   - Missing trading days, zero-volume days, and returns larger than a

@@ -98,6 +98,68 @@ class TestUnitGlitches:
         assert result.prices["flagged"].sum() >= 1
 
 
+def plant_stray_run(prices: pd.DataFrame, first: int, last: int, ratio: float) -> None:
+    """Overwrite rows first..last with the pattern seen in real EQQQ data:
+    open = high = low = close, zero volume, about 1.5x the real price."""
+    real = prices["close"].iloc[first - 1]
+    for row in range(first, last + 1):
+        for column in ("open", "high", "low", "close"):
+            prices.iloc[row, prices.columns.get_loc(column)] = round(real * ratio, 4)
+        prices.iloc[row, prices.columns.get_loc("volume")] = 0.0
+
+
+class TestStrayPrices:
+    """Modelled on EQQQ: dollar prices (about 1.5x) mixed into the sterling series."""
+
+    def test_long_run_is_dropped_in_full(self) -> None:
+        prices = make_prices(count=60)
+        plant_stray_run(prices, 20, 37, 1.536)  # 18 bars, like 5-28 March 2013
+        result = clean(prices)
+        assert not result.prices.index.isin(prices.index[20:38]).any()
+        assert kinds(result, IssueAction.DROPPED) == [IssueKind.STRAY_PRICE] * 18
+        assert not result.prices["flagged"].any()  # no false LARGE_MOVE at either edge
+
+    def test_single_day_is_dropped(self) -> None:
+        prices = make_prices()
+        plant_stray_run(prices, 15, 15, 1.53)  # like 22 July 2013
+        result = clean(prices)
+        assert prices.index[15] not in result.prices.index
+        assert kinds(result, IssueAction.DROPPED) == [IssueKind.STRAY_PRICE]
+
+    def test_detail_reports_the_ratio(self) -> None:
+        prices = make_prices()
+        plant_stray_run(prices, 15, 15, 1.53)
+        detail = next(i.detail for i in clean(prices).issues if i.kind is IssueKind.STRAY_PRICE)
+        assert "1.53x" in detail
+
+    def test_run_at_the_start_of_the_data_is_dropped(self) -> None:
+        prices = make_prices()
+        real = prices["close"].iloc[3]
+        for row in range(3):
+            for column in ("open", "high", "low", "close"):
+                prices.iloc[row, prices.columns.get_loc(column)] = round(real * 1.6, 4)
+            prices.iloc[row, prices.columns.get_loc("volume")] = 0.0
+        result = clean(prices)
+        assert kinds(result, IssueAction.DROPPED) == [IssueKind.STRAY_PRICE] * 3
+
+    def test_genuine_no_trade_day_is_kept(self) -> None:
+        """Zero volume at yesterday's price is normal (nobody traded). Keep it."""
+        prices = make_prices()
+        plant_stray_run(prices, 10, 10, 1.0)
+        result = clean(prices)
+        assert prices.index[10] in result.prices.index
+        assert kinds(result, IssueAction.WARNING) == [IssueKind.ZERO_VOLUME]
+
+    def test_traded_big_move_is_flagged_not_dropped(self) -> None:
+        """A large move on a day with real volume might be genuine: flag, don't drop."""
+        prices = make_prices()
+        for column in ("open", "high", "low", "close"):
+            prices.iloc[25:, prices.columns.get_loc(column)] *= 1.5
+        result = clean(prices)
+        assert len(result.prices) == len(prices)
+        assert kinds(result, IssueAction.FLAGGED) == [IssueKind.LARGE_MOVE]
+
+
 class TestBadRows:
     def test_duplicate_dates_keep_first(self) -> None:
         prices = make_prices()

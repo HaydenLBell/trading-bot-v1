@@ -32,6 +32,10 @@ DIVIDEND_DECIMALS = 6
 UNIT_GLITCH_RATIO = (90.0, 110.0)  # a price this many times the local median is a unit mix-up
 UNIT_REFERENCE_WINDOW = 11  # bars in the centred rolling median used as the reference price
 OHLC_TOLERANCE = 0.005  # high/low inconsistencies smaller than 0.5% are rounding; clamp them
+# A zero-volume bar further than this from real trades on both sides is not a real
+# price. In real EQQQ data the stray bars sit 51-66% away (dollar prices mixed into
+# the sterling series) and every genuine bar is within 5%, so 20% is in the empty gap.
+STRAY_PRICE_MAX_DEVIATION = 0.20
 # A single dividend as a fraction of the share price. Broad equity ETFs pay
 # roughly 0.1%-2.5% per payment. Only values that cannot be real are "fixed";
 # anything in between is kept and flagged for a human, rather than guessed at.
@@ -53,6 +57,7 @@ class IssueKind(StrEnum):
     NON_POSITIVE_PRICE = "NON_POSITIVE_PRICE"
     NON_SESSION_DATE = "NON_SESSION_DATE"
     UNIT_GLITCH = "UNIT_GLITCH"
+    STRAY_PRICE = "STRAY_PRICE"
     INCONSISTENT_OHLC = "INCONSISTENT_OHLC"
     LARGE_MOVE = "LARGE_MOVE"
     ZERO_VOLUME = "ZERO_VOLUME"
@@ -134,6 +139,7 @@ def clean_history(
     if session_dates is not None:
         frame = _drop_non_sessions(symbol, frame, session_dates, issues)
     frame = _fix_unit_glitches(symbol, frame, issues)
+    frame = _drop_stray_prices(symbol, frame, issues)
     frame = _fix_inconsistent_ohlc(symbol, frame, issues)
 
     for column in PRICE_COLUMNS:
@@ -268,6 +274,50 @@ def _fix_unit_glitches(symbol: str, frame: pd.DataFrame, issues: list[DataIssue]
         frame.loc[too_big, column] = frame.loc[too_big, column] / 100.0
         frame.loc[too_small, column] = frame.loc[too_small, column] * 100.0
     return frame
+
+
+def _drop_stray_prices(symbol: str, frame: pd.DataFrame, issues: list[DataIssue]) -> pd.DataFrame:
+    """Drop zero-volume bars whose price disagrees with real trades on both sides.
+
+    A bar with no volume is not evidence that anything traded at that price. If it
+    is also far from the last real trade before it AND the next real trade after it,
+    it came from somewhere else (in EQQQ's case, dollar prices from another listing).
+    Comparing with traded bars rather than with neighbouring bars means a long run
+    of stray prices is caught in full, not just at its first and last day.
+
+    Dropped rather than converted: we have no reliable exchange rate for those
+    dates, and a gap is honest where a guessed price is not.
+    """
+    if frame.empty:
+        return frame
+    traded = frame["volume"] > 0
+    traded_close = frame["close"].where(traded)
+    last_trade_before = traded_close.ffill().shift(1)
+    next_trade_after = traded_close.bfill().shift(-1)
+    away_from_before = (frame["close"] / last_trade_before - 1.0).abs()
+    away_from_after = (frame["close"] / next_trade_after - 1.0).abs()
+    # The smaller of the two: the bar must disagree with BOTH sides to be stray.
+    # A side with no traded bar (start or end of the data) is ignored.
+    closest = pd.concat([away_from_before, away_from_after], axis=1).min(axis=1)
+    stray = ~traded & (closest > STRAY_PRICE_MAX_DEVIATION)
+
+    for date in frame.index[stray]:
+        reference = last_trade_before.loc[date]
+        if pd.isna(reference):
+            reference = next_trade_after.loc[date]
+        ratio = frame.loc[date, "close"] / reference
+        issues.append(
+            _issue(
+                symbol,
+                date,
+                IssueKind.STRAY_PRICE,
+                IssueAction.DROPPED,
+                "no volume and close is "
+                + str(round(ratio, 2))
+                + "x the nearest real trade; not a genuine price",
+            )
+        )
+    return frame[~stray]
 
 
 def _fix_inconsistent_ohlc(
