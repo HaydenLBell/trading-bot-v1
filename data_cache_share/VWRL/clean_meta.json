@@ -1,0 +1,14 @@
+{
+  "symbol": "VWRL",
+  "cleaned_at": "2026-11-28T22:08:48.022451+00:00",
+  "rows": 3649,
+  "first_date": "2012-05-22",
+  "last_date": "2026-11-27",
+  "flagged_rows": 0,
+  "issues": {
+    "FIXED": 315,
+    "DROPPED": 19,
+    "FLAGGED": 0,
+    "WARNING": 32
+  }
+}
