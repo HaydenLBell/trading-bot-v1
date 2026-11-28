@@ -230,7 +230,9 @@ The halt state is persisted to disk so it survives restarts.
 At every run start, compare the ledger's positions and cash with the
 broker's. Any mismatch beyond rounding → HALT_ALL and an alert. The bot
 only trades positions it opened itself (its ledger), never other holdings
-in the account.
+in the account. Its equity is its own ledger, seeded from
+`capital.starting_gbp`, not the account's total value. Entries also
+require that the broker's actual free cash covers the order.
 
 ### Testing requirements
 - A unit test for every check and every halt transition

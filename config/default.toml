@@ -1,0 +1,111 @@
+# Tradebot configuration. Every value here is a starting point to be tested.
+# Unknown keys are an error (catches typos). Risk limits have no code defaults:
+# delete one and the bot refuses to start.
+
+[run]
+base_currency = "GBP"
+
+[data]
+source = "yahoo"
+cache_dir = "data_cache"
+calendar = "XLON"                  # London Stock Exchange sessions
+max_bar_age_trading_days = 1       # entries blocked if the latest bar is older
+max_abs_daily_return = 0.15        # bars moving more than this are flagged for review
+
+# Research universe. Tickers and quote units are confirmed in the data step:
+# the validator checks quote_unit against what Yahoo actually returns.
+[[instruments]]
+symbol = "VUSA"
+yahoo_ticker = "VUSA.L"
+name = "Vanguard S&P 500 UCITS ETF (Dist)"
+quote_unit = "GBP"                 # GBP = pounds, GBp = pence
+spread_bps = 10.0
+
+[[instruments]]
+symbol = "ISF"
+yahoo_ticker = "ISF.L"
+name = "iShares Core FTSE 100 UCITS ETF (Dist)"
+quote_unit = "GBp"
+spread_bps = 10.0
+
+[[instruments]]
+symbol = "EQQQ"
+yahoo_ticker = "EQQQ.L"
+name = "Invesco EQQQ Nasdaq-100 UCITS ETF (Dist)"
+quote_unit = "GBp"
+spread_bps = 10.0
+
+[[instruments]]
+symbol = "VWRL"
+yahoo_ticker = "VWRL.L"
+name = "Vanguard FTSE All-World UCITS ETF (Dist)"
+quote_unit = "GBP"
+spread_bps = 10.0
+
+[capital]
+# The bot's own money. In paper/live the ledger starts from this figure,
+# whatever else the broker account holds, and never treats other holdings as its own.
+starting_gbp = 500.00
+monthly_contribution_gbp = 100.00
+cash_interest_rate = 0.0           # annual rate earned on idle cash (0 = conservative)
+
+[costs]
+commission_preset = "ibkr_tiered"  # ibkr_tiered | ibkr_fixed | zero
+slippage_bps = 5.0                 # per side, against you
+monthly_account_fee_gbp = 0.00     # e.g. 3.00 for an IBKR ISA's minimum activity fee
+stress_multiplier = 1.0            # set to 2.0 for the cost stress test
+
+[costs.ibkr_tiered]
+# Approximate: confirm against IBKR's LSE fee schedule before relying on it.
+rate = 0.0005
+min_gbp = 1.00
+exchange_fee_rate = 0.000045
+exchange_fee_min_gbp = 0.10
+clearing_fee_gbp = 0.06
+
+[costs.ibkr_fixed]
+rate = 0.0005
+min_gbp = 3.00
+
+[risk]
+allowed_symbols = ["VUSA", "ISF", "EQQQ", "VWRL"]
+max_gross_exposure = 1.0           # 1.0 = fully invested, never leveraged
+max_position_pct = 1.0             # of equity, per position
+max_concurrent_positions = 1
+cash_buffer_pct = 0.01             # kept back for fees and rounding
+max_cost_pct_of_order = 0.005      # reject entries where fees + half spread exceed this
+max_order_value_gbp = 1000.00      # absolute cap; raise deliberately
+price_band_pct = 0.05              # reference price must be within this of last close
+max_entries_per_day = 2
+daily_loss_halt_pct = 0.03         # of start-of-day equity -> HALT_ENTRIES until next day
+max_drawdown_halt_pct = 0.15       # from equity peak -> latched HALT_ENTRIES, manual reset
+
+[risk.sizing]
+mode = "equal_weight"              # equal_weight | risk_based
+risk_per_trade_pct = 0.01          # only used by risk_based
+allow_fractional = false
+
+[risk.stop]
+mode = "atr"                       # atr | fixed_pct | none
+atr_period = 14
+atr_multiple = 3.0
+fixed_pct = 0.08
+
+[backtest]
+start = 2000-01-01
+# end omitted = latest available data
+
+[backtest.splits]
+tune_end = 2018-12-31
+validate_end = 2023-12-31          # after this: final holdout, run once
+
+[strategies.mean_reversion]
+trend_sma_period = 200
+rsi_period = 5
+entry_rsi_below = 25.0
+exit_rsi_above = 55.0
+max_bars_held = 10
+
+[strategies.ma_crossover]
+fast_period = 20
+slow_period = 100
